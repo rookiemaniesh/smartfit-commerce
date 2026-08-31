@@ -5,7 +5,7 @@ name: tryon-commerce
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: docker.io/library/postgres:16-alpine
     environment:
       POSTGRES_USER: tryon
       POSTGRES_PASSWORD: tryon
@@ -21,7 +21,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: docker.io/library/redis:7-alpine
     # maxmemory-policy noeviction: BullMQ stores job state in Redis; an
     # eviction policy that silently drops keys would lose jobs.
     command: ["redis-server", "--maxmemory-policy", "noeviction"]
@@ -34,9 +34,13 @@ services:
       retries: 10
 
   service-a:
-    build: ./service-a
+    build:
+      context: .
+      dockerfile: service-a/Dockerfile
     command: ["node", "dist/api/server.js"]
-    env_file: ./service-a/.env
+    env_file:
+      - path: ./service-a/.env
+        required: false
     environment:
       DATABASE_URL: postgres://tryon:tryon@postgres:5432/tryon
       REDIS_URL: redis://redis:6379
@@ -56,9 +60,13 @@ services:
   # separate container means the HTTP API and background processing scale and
   # fail independently.
   service-a-worker:
-    build: ./service-a
+    build:
+      context: .
+      dockerfile: service-a/Dockerfile
     command: ["node", "dist/worker/main.js"]
-    env_file: ./service-a/.env
+    env_file:
+      - path: ./service-a/.env
+        required: false
     environment:
       DATABASE_URL: postgres://tryon:tryon@postgres:5432/tryon
       REDIS_URL: redis://redis:6379
@@ -72,8 +80,12 @@ services:
         condition: service_healthy
 
   service-b:
-    build: ./service-b
-    env_file: ./service-b/.env
+    build:
+      context: .
+      dockerfile: service-b/Dockerfile
+    env_file:
+      - path: ./service-b/.env
+        required: false
     environment:
       DATABASE_URL: postgres://tryon:tryon@postgres:5432/tryon
       REDIS_URL: redis://redis:6379
@@ -88,14 +100,14 @@ services:
         condition: service_healthy
 
   prometheus:
-    image: prom/prometheus:v2.53.0
+    image: docker.io/prom/prometheus:v2.53.0
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
       - "9090:9090"
 
   grafana:
-    image: grafana/grafana:11.1.0
+    image: docker.io/grafana/grafana:11.1.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
