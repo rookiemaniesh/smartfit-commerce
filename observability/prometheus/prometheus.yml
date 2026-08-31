@@ -1,0 +1,14 @@
+# Scrape both services (API + worker processes each expose /metrics).
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: service-a-api
+    static_configs:
+      - targets: ["service-a:3000"]
+  - job_name: service-a-worker
+    static_configs:
+      - targets: ["service-a-worker:3002"]
+  - job_name: service-b
+    static_configs:
+      - targets: ["service-b:8000"]

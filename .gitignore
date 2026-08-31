@@ -1,0 +1,42 @@
+# --- Secrets & local env -------------------------------------------------
+# Real secrets must never enter git history. Each service ships a committed
+# .env.example instead; the real .env files live only on the machine.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Node (Service A) ----------------------------------------------------
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# --- Python (Service B + ML) ---------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# --- ML artifacts (kept out of git; metrics/plots ARE committed) ----------
+ml/garment-classifier/data/
+ml/garment-classifier/checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# --- Runtime data --------------------------------------------------------
+uploads/
+data/
+*.log
+
+# --- Editor / OS ----------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
