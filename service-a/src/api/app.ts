@@ -9,6 +9,7 @@ import { cartRouter } from './routes/cart.js';
 import { adminRouter } from './routes/admin.js';
 import { ordersRouter } from './routes/orders.js';
 import { webhooksRouter } from './routes/webhooks.js';
+import { authLimiter, publicLimiter } from './middleware/rateLimit.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
 
@@ -19,8 +20,9 @@ export function buildApp(): express.Express {
   // network gateway — rate limiting keys on it.
   app.set('trust proxy', 1);
   app.use(requestContext);
-  // Webhooks mount before the JSON parser: signature verification needs the
-  // raw body bytes, which express.json would consume.
+  // Webhooks mount before the JSON parser (signature needs raw bytes) and
+  // before rate limiting — a limited webhook would make Razorpay retry into
+  // the same limiter; signature verification already gates abuse there.
   app.use('/webhooks', webhooksRouter);
   app.use(express.json({ limit: '100kb' }));
 
@@ -34,7 +36,8 @@ export function buildApp(): express.Express {
     res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', postgres: db, redis: cache });
   });
 
-  app.use('/auth', authRouter);
+  app.use(publicLimiter);
+  app.use('/auth', authLimiter, authRouter);
   app.use('/products', catalogRouter);
   app.use('/cart', cartRouter);
   app.use('/orders', ordersRouter);
