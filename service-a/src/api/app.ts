@@ -4,6 +4,9 @@ import express from 'express';
 import { requestContext } from './middleware/requestContext.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './routes/auth.js';
+import { catalogRouter } from './routes/catalog.js';
+import { cartRouter } from './routes/cart.js';
+import { adminRouter } from './routes/admin.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
 
@@ -27,6 +30,9 @@ export function buildApp(): express.Express {
   });
 
   app.use('/auth', authRouter);
+  app.use('/products', catalogRouter);
+  app.use('/cart', cartRouter);
+  app.use('/admin', adminRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
