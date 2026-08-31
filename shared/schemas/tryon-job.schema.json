@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tryon-job.schema.json",
+  "title": "TryOnJob",
+  "description": "Payload of a job on the 'tryon' queue. Produced by Service A, consumed by Service B. Both sides validate against this file; changing it is a cross-service contract change.",
+  "type": "object",
+  "required": ["job_id", "user_id", "product_id", "person_image_path", "garment_image_url", "correlation_id"],
+  "additionalProperties": false,
+  "properties": {
+    "job_id": { "type": "string", "format": "uuid", "description": "Primary key of the tryon_jobs row" },
+    "user_id": { "type": "string", "format": "uuid" },
+    "product_id": { "type": "string", "format": "uuid" },
+    "person_image_path": { "type": "string", "minLength": 1, "description": "Path of the uploaded person photo on the shared uploads volume" },
+    "garment_image_url": { "type": "string", "format": "uri", "description": "Public URL of the garment image (product image)" },
+    "correlation_id": { "type": "string", "minLength": 1, "description": "Request id from Service A, for cross-service log correlation" }
+  }
+}

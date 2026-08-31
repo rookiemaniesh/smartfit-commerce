@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "order-side-effect.schema.json",
+  "title": "OrderSideEffect",
+  "description": "Payload of a job on the 'order-side-effects' queue (Service A internal, schema'd for uniformity). Consumers MUST be idempotent: delivery is at-least-once.",
+  "type": "object",
+  "required": ["effect", "order_id", "correlation_id"],
+  "additionalProperties": false,
+  "properties": {
+    "effect": {
+      "type": "string",
+      "enum": ["commit_reservation", "release_reservation"],
+      "description": "commit: paid — convert reserved stock into a real decrement; release: cancelled — free the reservation"
+    },
+    "order_id": { "type": "string", "format": "uuid" },
+    "correlation_id": { "type": "string", "minLength": 1 }
+  }
+}

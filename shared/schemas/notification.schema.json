@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "notification.schema.json",
+  "title": "NotificationRequest",
+  "description": "Payload of a job on the 'notifications' queue. Produced by Service A's outbox publisher AND by Service B on try-on completion; consumed by Service A's worker.",
+  "type": "object",
+  "required": ["template", "user_id", "correlation_id", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "template": {
+      "type": "string",
+      "enum": ["order_confirmed", "payment_failed", "order_cancelled", "order_refunded", "tryon_ready", "tryon_failed"],
+      "description": "Which message template to render; templates own subject/body text"
+    },
+    "user_id": { "type": "string", "format": "uuid", "description": "Recipient; the consumer resolves contact details" },
+    "correlation_id": { "type": "string", "minLength": 1 },
+    "data": { "type": "object", "description": "Template variables (order id, image URL, ...)" }
+  }
+}
