@@ -50,6 +50,7 @@ run('idempotent order creation', () => {
     // FK order matters: idempotency keys and orders reference the user
     // without cascade; order_items cascade away with their orders.
     await pool.query(`DELETE FROM idempotency_keys WHERE user_id = $1`, [userId]);
+    await pool.query(`DELETE FROM order_items WHERE product_name = 'Idem Test Shirt'`);
     await pool.query(`DELETE FROM orders WHERE user_id = $1`, [userId]);
     await pool.query(`DELETE FROM users WHERE id = $1`, [userId]);
     await pool.query(`DELETE FROM products WHERE name = 'Idem Test Shirt'`);

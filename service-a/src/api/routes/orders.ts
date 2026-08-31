@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { validate, validated } from '../middleware/validate.js';
 import { ValidationError } from '../../lib/errors.js';
 import * as orders from '../../domain/orders/service.js';
+import * as payments from '../../domain/payments/service.js';
 
 export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
@@ -26,6 +27,14 @@ ordersRouter.post('/', async (req, res) => {
   // resource"; the header makes it explicit for debugging.
   res.setHeader('idempotency-replayed', String(replayed));
   res.status(replayed ? 200 : 201).json({ order });
+});
+
+/** POST /orders/:id/pay — create/reuse a Razorpay order and return the
+ * parameters the frontend checkout needs. Safe to call again after a
+ * payment failure (retry path) or repeat (returns the same gateway order). */
+ordersRouter.post('/:id/pay', validate({ params: idParams }), async (req, res) => {
+  const { id } = validated<z.infer<typeof idParams>>(req, 'params');
+  res.json(await payments.initiatePayment(id, req.user!.id));
 });
 
 /** GET /orders — the caller's order history. */

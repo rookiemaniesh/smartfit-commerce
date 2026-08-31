@@ -8,6 +8,7 @@ import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { adminRouter } from './routes/admin.js';
 import { ordersRouter } from './routes/orders.js';
+import { webhooksRouter } from './routes/webhooks.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
 
@@ -18,6 +19,9 @@ export function buildApp(): express.Express {
   // network gateway — rate limiting keys on it.
   app.set('trust proxy', 1);
   app.use(requestContext);
+  // Webhooks mount before the JSON parser: signature verification needs the
+  // raw body bytes, which express.json would consume.
+  app.use('/webhooks', webhooksRouter);
   app.use(express.json({ limit: '100kb' }));
 
   /** Liveness/readiness: reports dependency reachability without failing hard. */

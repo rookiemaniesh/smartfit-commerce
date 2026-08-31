@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { validate, validated } from '../middleware/validate.js';
 import * as catalog from '../../domain/catalog/service.js';
 import * as orders from '../../domain/orders/service.js';
+import * as payments from '../../domain/payments/service.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin'));
@@ -65,3 +66,10 @@ adminRouter.patch(
     res.json({ order: await orders.adminSetStatus(id, status, String(req.id)) });
   },
 );
+
+/** POST /admin/orders/:id/refund — trigger a full gateway refund; the order
+ * transitions to refunded only when the refund.processed webhook lands. */
+adminRouter.post('/orders/:id/refund', validate({ params: idParams }), async (req, res) => {
+  const { id } = validated<z.infer<typeof idParams>>(req, 'params');
+  res.status(202).json(await payments.initiateRefund(id));
+});
