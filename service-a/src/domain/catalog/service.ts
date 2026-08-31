@@ -52,8 +52,8 @@ async function cacheSet(key: string, value: unknown): Promise<void> {
   }
 }
 
-/** Drop catalog cache entries after any admin write. */
-async function invalidateCache(productId?: string): Promise<void> {
+/** Drop catalog cache entries after any write that changes stock/catalog. */
+export async function invalidateCache(productId?: string): Promise<void> {
   try {
     const keys = [LIST_CACHE_KEY, ...(productId ? [productCacheKey(productId)] : [])];
     await redis.del(...keys);

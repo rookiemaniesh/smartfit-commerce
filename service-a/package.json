@@ -4,13 +4,14 @@
   "description": "Transactional e-commerce core: auth, catalog, cart, orders, payments, notifications",
   "main": "dist/api/server.js",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run src",
     "build": "tsc",
     "dev": "tsx watch src/api/server.ts",
     "lint": "eslint src",
     "format": "prettier --write .",
     "migrate": "node-pg-migrate --migrations-dir migrations --migration-file-language sql",
-    "seed": "node dist/seed.js"
+    "seed": "node dist/seed.js",
+    "test:integration": "INTEGRATION=1 vitest run test/integration"
   },
   "keywords": [],
   "author": "Manish Kumar <manishkumar930kqr@gmail.com>",

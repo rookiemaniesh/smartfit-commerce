@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { validate, validated } from '../middleware/validate.js';
 import * as catalog from '../../domain/catalog/service.js';
+import * as orders from '../../domain/orders/service.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin'));
@@ -23,6 +24,7 @@ const variantBody = z.object({
 });
 
 const idParams = z.object({ id: z.uuid() });
+const statusBody = z.object({ status: z.enum(['processing', 'shipped', 'delivered']) });
 const stockBody = z.object({ stock_available: z.number().int().min(0) });
 
 /** POST /admin/products — create a product. */
@@ -48,5 +50,18 @@ adminRouter.patch(
     const { id } = validated<z.infer<typeof idParams>>(req, 'params');
     await catalog.setStock(id, (req.body as z.infer<typeof stockBody>).stock_available);
     res.status(204).end();
+  },
+);
+
+/** PATCH /admin/orders/:id/status — advance fulfilment; the state machine
+ * rejects illegal jumps (e.g. pending -> shipped). Refunds use the
+ * dedicated refund endpoint, not this one. */
+adminRouter.patch(
+  '/orders/:id/status',
+  validate({ params: idParams, body: statusBody }),
+  async (req, res) => {
+    const { id } = validated<z.infer<typeof idParams>>(req, 'params');
+    const { status } = req.body as z.infer<typeof statusBody>;
+    res.json({ order: await orders.adminSetStatus(id, status, String(req.id)) });
   },
 );

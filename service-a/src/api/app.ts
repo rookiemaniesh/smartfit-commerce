@@ -7,6 +7,7 @@ import { authRouter } from './routes/auth.js';
 import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { adminRouter } from './routes/admin.js';
+import { ordersRouter } from './routes/orders.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
 
@@ -32,6 +33,7 @@ export function buildApp(): express.Express {
   app.use('/auth', authRouter);
   app.use('/products', catalogRouter);
   app.use('/cart', cartRouter);
+  app.use('/orders', ordersRouter);
   app.use('/admin', adminRouter);
 
   app.use((_req, res) => {
