@@ -9,6 +9,7 @@ from bullmq.job import Job
 
 from app.config import ConfigMissingError
 from app.db import get_pool
+from app.events import enqueue_dead_letter, enqueue_notification
 from app.logging import get_logger
 from app.schemas import assert_valid
 from app.tryon.errors import TerminalJobError
@@ -32,6 +33,47 @@ async def _set_status(
         error,
         result_url,
     )
+
+
+async def _notify_completion(payload: dict, *, template: str, data: dict) -> None:
+    """Publish the completion notification (tryon_ready / tryon_failed).
+
+    The jobId is derived from the try-on job id, so a redelivered/retried
+    worker attempt cannot double-notify. Failure to enqueue is logged, not
+    raised: the result is already durably in tryon_jobs, and failing the
+    BullMQ job over a lost nicety would re-run a paid generation.
+    """
+    try:
+        await enqueue_notification(
+            {
+                "template": template,
+                "user_id": payload["user_id"],
+                "correlation_id": payload["correlation_id"],
+                "data": data,
+            },
+            f"tryon-{payload['job_id']}-{template}",
+        )
+    except Exception as exc:  # noqa: BLE001 - see docstring
+        log.warning("failed to enqueue completion notification", error=str(exc))
+
+
+async def _handle_terminal_failure(payload: dict, error: str) -> None:
+    """Terminal failure bookkeeping: DB row, user notification, dead letter."""
+    job_id = str(payload.get("job_id", ""))
+    if job_id:
+        await _set_status(job_id, "failed", error=error)
+    if payload.get("user_id") and payload.get("correlation_id"):
+        await _notify_completion(
+            payload,
+            template="tryon_failed",
+            data={"tryon_job_id": job_id, "product_id": payload.get("product_id")},
+        )
+    try:
+        await enqueue_dead_letter(
+            {"queue": "tryon", "name": "tryon", "data": payload, "error": error}
+        )
+    except Exception as exc:  # noqa: BLE001 - parking is best-effort
+        log.warning("failed to dead-letter job", error=str(exc))
 
 
 def _is_final_attempt(job: Job) -> bool:
@@ -71,16 +113,25 @@ async def process_job(job: Job, _token: str | None = None) -> dict:
         result = await generate(payload)
     except (TerminalJobError, ConfigMissingError) as exc:
         logger.error("try-on job failed terminally", error=str(exc))
-        await _set_status(job_id, "failed", error=str(exc))
+        await _handle_terminal_failure(payload, str(exc))
         raise UnrecoverableError(str(exc)) from exc
     except Exception as exc:
         if _is_final_attempt(job):
             logger.error("try-on job exhausted retries", error=str(exc))
-            await _set_status(job_id, "failed", error=str(exc))
+            await _handle_terminal_failure(payload, str(exc))
         else:
             logger.warning("try-on attempt failed; will retry", error=str(exc))
         raise
 
     await _set_status(job_id, "succeeded", result_url=result["result_image_url"])
+    await _notify_completion(
+        payload,
+        template="tryon_ready",
+        data={
+            "tryon_job_id": job_id,
+            "product_id": payload.get("product_id"),
+            "result_image_url": result["result_image_url"],
+        },
+    )
     logger.info("try-on job succeeded", latency_ms=result.get("latency_ms"))
     return {"result_image_url": result["result_image_url"]}

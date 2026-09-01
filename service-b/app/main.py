@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.db import close_pool, get_pool
+from app.events import close_queues
 from app.logging import configure_logging, get_logger
 from app.worker import start_worker
 
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
     yield
     log.info("shutting down: draining worker")
     await worker.close()
+    await close_queues()
     await close_pool()
     log.info("shutdown complete")
 

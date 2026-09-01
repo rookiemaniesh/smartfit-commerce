@@ -1,10 +1,15 @@
 """The generation pipeline: conditioning -> model call -> result.
 
 Orchestrates the two GenAI integrations: the VLM garment-description step
-(conditioning.py, cached per garment) and the IDM-VTON call (falclient.py).
-The processor owns job lifecycle around this; the circuit breaker wraps the
-model call in the next layer of hardening.
+(conditioning.py, cached per garment) and the IDM-VTON call (falclient.py)
+behind the circuit breaker — and records every model attempt, success or
+failure, in generation_logs (spec 3.10): conditioning used, output, latency
+and an initially-manual quality flag. That table is the lightweight seed of
+an eval process — a structured place to query generation quality over time.
 """
+
+import json
+import time
 
 from app.db import get_pool
 from app.tryon.breaker import CircuitBreaker
@@ -34,11 +39,32 @@ async def generate(payload: dict) -> dict:
         pool, payload["product_id"], payload["garment_image_url"]
     )
     conditioning = build_conditioning(attributes)
-    result = await model_breaker.call(
-        generate_tryon_image,
-        payload["person_image_path"],
-        payload["garment_image_url"],
-        conditioning,
+    logged_conditioning = {**conditioning, "source": source}
+    started = time.monotonic()
+    try:
+        result = await model_breaker.call(
+            generate_tryon_image,
+            payload["person_image_path"],
+            payload["garment_image_url"],
+            conditioning,
+        )
+    except Exception as exc:
+        await _log_generation(
+            payload,
+            conditioning=logged_conditioning,
+            output_url=None,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            success=False,
+            error=str(exc)[:500],
+        )
+        raise
+    await _log_generation(
+        payload,
+        conditioning=logged_conditioning,
+        output_url=result["image_url"],
+        latency_ms=result["latency_ms"],
+        success=True,
+        error=None,
     )
     return {
         "result_image_url": result["image_url"],
@@ -46,3 +72,33 @@ async def generate(payload: dict) -> dict:
         "conditioning_source": source,
         "latency_ms": result["latency_ms"],
     }
+
+
+async def _log_generation(
+    payload: dict,
+    *,
+    conditioning: dict,
+    output_url: str | None,
+    latency_ms: int,
+    success: bool,
+    error: str | None,
+) -> None:
+    """Insert one generation_logs row; never lets logging break the job."""
+    try:
+        pool = await get_pool()
+        await pool.execute(
+            """INSERT INTO generation_logs
+               (tryon_job_id, product_id, conditioning, output_image_url, latency_ms, success, error)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)""",
+            payload["job_id"],
+            payload["product_id"],
+            json.dumps(conditioning),
+            output_url,
+            latency_ms,
+            success,
+            error,
+        )
+    except Exception as exc:  # noqa: BLE001 - observability must not fail work
+        from app.logging import get_logger
+
+        get_logger().warning("failed to write generation log", error=str(exc))
