@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
+import { closeQueues } from '../lib/queues.js';
 
 const app = buildApp();
 const server = app.listen(config.PORT, () => {
@@ -20,7 +21,7 @@ async function shutdown(signal: string): Promise<void> {
   const deadline = setTimeout(() => process.exit(1), 10_000);
   deadline.unref();
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([pool.end(), redis.quit()]);
+  await Promise.allSettled([closeQueues(), pool.end(), redis.quit()]);
   logger.info('shutdown complete');
   process.exit(0);
 }

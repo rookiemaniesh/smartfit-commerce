@@ -37,7 +37,14 @@ services:
     build:
       context: .
       dockerfile: service-a/Dockerfile
-    command: ["node", "dist/api/server.js"]
+    # Apply migrations, then serve. Running them here (not in the worker)
+    # gives exactly one migration authority per deploy.
+    command: ["sh", "-c", "npx node-pg-migrate up -m migrations && node dist/api/server.js"]
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     env_file:
       - path: ./service-a/.env
         required: false
@@ -77,6 +84,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      service-a:
         condition: service_healthy
 
   service-b:
