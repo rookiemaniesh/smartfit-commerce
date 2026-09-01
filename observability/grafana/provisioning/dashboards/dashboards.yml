@@ -1,0 +1,9 @@
+# Provisioned dashboard loader: everything in /var/lib/grafana/dashboards
+# (mounted from observability/grafana/dashboards) appears on boot — no
+# clicking dashboards together by hand.
+apiVersion: 1
+providers:
+  - name: tryon-commerce
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
