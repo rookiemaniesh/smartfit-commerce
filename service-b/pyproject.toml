@@ -1,0 +1,28 @@
+[project]
+name = "tryon-service-b"
+version = "0.1.0"
+description = "GenAI try-on worker: queue consumer, garment conditioning, IDM-VTON via fal.ai"
+requires-python = ">=3.12"
+
+# Formatting is black's job, correctness ruff's — mirroring the
+# Prettier/ESLint split in Service A.
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F: pyflakes+pycodestyle, I: import order, B: bugbear (real bug catchers),
+# UP: modernize, ASYNC: async foot-guns (blocking calls in async code).
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = [
+  # Long lines are handled by black; the remaining hits are URLs/SQL strings.
+  "E501",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
