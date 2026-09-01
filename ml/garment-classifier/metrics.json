@@ -1,0 +1,44 @@
+{
+  "dataset": "FashionMNIST (Xiao et al. 2017, MIT license)",
+  "model": "resnet18 ImageNet-pretrained, layer4+fc fine-tuned",
+  "train_size": 12000,
+  "epochs": 3,
+  "lr": 0.0003,
+  "batch_size": 128,
+  "hardware": "CPU",
+  "training_seconds": 241.0,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.4888013519446055,
+      "val_accuracy": 0.8715,
+      "val_macro_f1": 0.8712097245467841
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.18328810060024261,
+      "val_accuracy": 0.8865,
+      "val_macro_f1": 0.8855789822066129
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.09135755372047424,
+      "val_accuracy": 0.8835,
+      "val_macro_f1": 0.8834195700944015
+    }
+  ],
+  "test_accuracy": 0.8823,
+  "test_macro_f1": 0.8828701545867368,
+  "per_class_f1": {
+    "t-shirt/top": 0.815,
+    "trouser": 0.9794,
+    "pullover": 0.8298,
+    "dress": 0.8641,
+    "coat": 0.8052,
+    "sandal": 0.968,
+    "shirt": 0.6819,
+    "sneaker": 0.9468,
+    "bag": 0.9775,
+    "ankle boot": 0.961
+  }
+}
