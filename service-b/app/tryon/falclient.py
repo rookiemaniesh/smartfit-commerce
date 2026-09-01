@@ -23,6 +23,7 @@ import httpx
 
 from app.config import get_settings, require_configured
 from app.logging import get_logger
+from app.metrics import EXTERNAL_CALLS
 from app.tryon.errors import TerminalJobError
 
 log = get_logger()
@@ -77,6 +78,15 @@ async def generate_tryon_image(
     Raises ModelCallError for transient failures and TerminalJobError for
     unretryable ones — the processor and circuit breaker key off that split.
     """
+    try:
+        return await _generate(person_image_path, garment_image_url, conditioning)
+    except Exception:
+        EXTERNAL_CALLS.labels(api="fal_idm_vton", outcome="error").inc()
+        raise
+
+
+async def _generate(person_image_path: str, garment_image_url: str, conditioning: dict) -> dict:
+    """The actual submit -> poll -> fetch flow (see generate_tryon_image)."""
     settings = get_settings()
     require_configured("Try-on generation", fal_key=settings.fal_key)
     headers = {"Authorization": f"Key {settings.fal_key}"}
@@ -133,5 +143,6 @@ async def generate_tryon_image(
     if not image_url:
         raise ModelCallError(f"model returned no image url: {str(body)[:300]}")
     latency_ms = int((time.monotonic() - started) * 1000)
+    EXTERNAL_CALLS.labels(api="fal_idm_vton", outcome="success").inc()
     log.info("try-on generation completed", latency_ms=latency_ms)
     return {"image_url": image_url, "latency_ms": latency_ms}

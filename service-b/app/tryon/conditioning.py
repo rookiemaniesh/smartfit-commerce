@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 from app.config import get_settings, require_configured
 from app.logging import get_logger
+from app.metrics import EXTERNAL_CALLS
 
 log = get_logger()
 
@@ -126,7 +127,9 @@ async def get_garment_attributes(
 
     try:
         attributes = await asyncio.wait_for(_extract_via_vlm(garment_image_url), timeout=45)
+        EXTERNAL_CALLS.labels(api="anthropic_vlm", outcome="success").inc()
     except Exception as exc:
+        EXTERNAL_CALLS.labels(api="anthropic_vlm", outcome="error").inc()
         # Conditioning is an enhancement, not a prerequisite: degrade to
         # generic conditioning instead of failing the paid try-on job.
         log.warning(

@@ -12,6 +12,7 @@ import json
 import time
 
 from app.db import get_pool
+from app.metrics import BREAKER_STATE, record_breaker_state
 from app.tryon.breaker import CircuitBreaker
 from app.tryon.conditioning import build_conditioning, get_garment_attributes
 from app.tryon.falclient import ModelCallError, generate_tryon_image
@@ -24,7 +25,11 @@ model_breaker = CircuitBreaker(
     failure_threshold=5,
     recovery_timeout_s=60,
     counts_as_failure=(ModelCallError,),
+    on_state_change=record_breaker_state,
 )
+# Publish the initial state so the gauge exists from first scrape (labelled
+# metrics are otherwise invisible until the first transition).
+BREAKER_STATE.labels(breaker=model_breaker.name).set(0)
 
 
 async def generate(payload: dict) -> dict:

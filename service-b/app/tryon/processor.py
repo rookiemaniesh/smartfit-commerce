@@ -4,6 +4,8 @@ lifecycle — status transitions in the shared tryon_jobs table, retry
 classification, and (on completion) the events other systems react to.
 """
 
+import time
+
 import structlog
 from bullmq import UnrecoverableError
 from bullmq.job import Job
@@ -12,6 +14,7 @@ from app.config import ConfigMissingError
 from app.db import get_pool
 from app.events import enqueue_dead_letter, enqueue_notification
 from app.logging import get_logger
+from app.metrics import JOB_DURATION
 from app.schemas import assert_valid
 from app.tryon.errors import TerminalJobError
 from app.tryon.pipeline import generate
@@ -116,20 +119,26 @@ async def process_job(job: Job, _token: str | None = None) -> dict:
 
     logger.info("processing try-on job", attempt=job.attemptsMade + 1)
     await _set_status(job_id, "processing")
+    started = time.monotonic()
 
     try:
         result = await generate(payload)
     except (TerminalJobError, ConfigMissingError) as exc:
+        JOB_DURATION.labels(outcome="failed_terminal").observe(time.monotonic() - started)
         logger.error("try-on job failed terminally", error=str(exc))
         await _handle_terminal_failure(payload, str(exc))
         raise UnrecoverableError(str(exc)) from exc
     except Exception as exc:
         if _is_final_attempt(job):
+            JOB_DURATION.labels(outcome="failed_exhausted").observe(time.monotonic() - started)
             logger.error("try-on job exhausted retries", error=str(exc))
             await _handle_terminal_failure(payload, str(exc))
         else:
+            JOB_DURATION.labels(outcome="failed_retryable").observe(time.monotonic() - started)
             logger.warning("try-on attempt failed; will retry", error=str(exc))
         raise
+
+    JOB_DURATION.labels(outcome="succeeded").observe(time.monotonic() - started)
 
     await _set_status(job_id, "succeeded", result_url=result["result_image_url"])
     await _notify_completion(

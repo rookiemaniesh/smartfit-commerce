@@ -9,6 +9,8 @@ import { startSideEffectsWorker } from './sideEffects.js';
 import { startNotificationsWorker } from './notifications.js';
 import { attachDeadLetter } from './deadLetter.js';
 import { QUEUE_NAMES } from '../lib/queues.js';
+import { instrumentWorker, startMetricsServer } from './metrics.js';
+import { config } from '../config.js';
 
 logger.info('service-a worker starting');
 const stopPublisher = startPublisher();
@@ -16,6 +18,9 @@ const sideEffectsWorker = startSideEffectsWorker();
 attachDeadLetter(sideEffectsWorker, QUEUE_NAMES.sideEffects);
 const notificationsWorker = startNotificationsWorker();
 attachDeadLetter(notificationsWorker, QUEUE_NAMES.notifications);
+instrumentWorker(sideEffectsWorker, QUEUE_NAMES.sideEffects);
+instrumentWorker(notificationsWorker, QUEUE_NAMES.notifications);
+const closeMetrics = startMetricsServer(config.METRICS_PORT);
 
 /**
  * Graceful shutdown: stop claiming new work, let in-flight jobs finish
@@ -26,6 +31,7 @@ async function shutdown(signal: string): Promise<void> {
   const deadline = setTimeout(() => process.exit(1), 15_000);
   deadline.unref();
   await stopPublisher();
+  await closeMetrics();
   await Promise.allSettled([sideEffectsWorker.close(), notificationsWorker.close()]);
   await Promise.allSettled([closeQueues(), pool.end()]);
   logger.info('worker shutdown complete');

@@ -10,11 +10,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from prometheus_client import make_asgi_app
 
 from app.config import get_settings
 from app.db import close_pool, get_pool
 from app.events import close_queues
 from app.logging import configure_logging, get_logger
+from app.metrics import http_metrics_middleware
 from app.worker import start_worker
 
 log = get_logger()
@@ -47,6 +49,12 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+app.middleware("http")(http_metrics_middleware)
+# Prometheus scrape endpoint (default registry: jobs, external calls,
+# breaker state, process metrics).
+app.mount("/metrics", make_asgi_app())
 
 
 @app.get("/health")

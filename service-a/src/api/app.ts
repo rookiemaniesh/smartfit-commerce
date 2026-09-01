@@ -11,6 +11,7 @@ import { ordersRouter } from './routes/orders.js';
 import { tryonRouter } from './routes/tryon.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { authLimiter, publicLimiter } from './middleware/rateLimit.js';
+import { metricsHandler, metricsMiddleware } from '../lib/metrics.js';
 import { pool } from '../lib/db.js';
 import { redis } from '../lib/redis.js';
 
@@ -21,6 +22,7 @@ export function buildApp(): express.Express {
   // network gateway — rate limiting keys on it.
   app.set('trust proxy', 1);
   app.use(requestContext);
+  app.use(metricsMiddleware);
   // Webhooks mount before the JSON parser (signature needs raw bytes) and
   // before rate limiting — a limited webhook would make Razorpay retry into
   // the same limiter; signature verification already gates abuse there.
@@ -36,6 +38,9 @@ export function buildApp(): express.Express {
     const healthy = db === 'ok' && cache === 'ok';
     res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', postgres: db, redis: cache });
   });
+
+  /** Prometheus scrape endpoint for the API process. */
+  app.get('/metrics', metricsHandler());
 
   app.use(publicLimiter);
   app.use('/auth', authLimiter, authRouter);
