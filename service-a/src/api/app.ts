@@ -1,6 +1,10 @@
 // Express app assembly. Kept separate from server.ts so tests can build the
 // app without binding a port.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import express from 'express';
+import swaggerUi from 'swagger-ui-express';
+import { parse as parseYaml } from 'yaml';
 import { requestContext } from './middleware/requestContext.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './routes/auth.js';
@@ -41,6 +45,22 @@ export function buildApp(): express.Express {
 
   /** Prometheus scrape endpoint for the API process. */
   app.get('/metrics', metricsHandler());
+
+  // Interactive API docs from the hand-maintained OpenAPI contract.
+  const openapiPath = ['openapi.yaml', '../openapi.yaml']
+    .map((p) => path.resolve(process.cwd(), p))
+    .find((p) => {
+      try {
+        readFileSync(p);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  if (openapiPath) {
+    const spec = parseYaml(readFileSync(openapiPath, 'utf8')) as Record<string, unknown>;
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec));
+  }
 
   app.use(publicLimiter);
   app.use('/auth', authLimiter, authRouter);

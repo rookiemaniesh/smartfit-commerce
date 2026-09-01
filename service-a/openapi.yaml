@@ -1,0 +1,352 @@
+openapi: 3.0.3
+info:
+  title: Try-On Commerce — Core API (Service A)
+  version: 1.0.0
+  description: |
+    Transactional e-commerce core: auth, catalog, cart, orders (explicit
+    state machine), idempotent Razorpay payments, and the virtual try-on
+    trigger. Every error uses one shape: `{ "error": { "code", "message",
+    "details?" } }`. The GenAI worker (Service B) has its own OpenAPI at
+    its `/docs`.
+servers:
+  - url: http://localhost:3000
+tags:
+  - { name: auth }
+  - { name: catalog }
+  - { name: cart }
+  - { name: orders }
+  - { name: tryon }
+  - { name: webhooks }
+  - { name: admin }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: RATE_LIMITED }
+            message: { type: string }
+            details: {}
+    TokenPair:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10 }
+    Variant:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        size: { type: string }
+        color: { type: string }
+        price_paise: { type: integer }
+        currency: { type: string, example: INR }
+        sellable: { type: integer, description: available minus reserved }
+    Product:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        image_url: { type: string, format: uri }
+        variants: { type: array, items: { $ref: '#/components/schemas/Variant' } }
+    Cart:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              variant_id: { type: string, format: uuid }
+              quantity: { type: integer }
+              sku: { type: string }
+              product_name: { type: string }
+              unit_price_paise: { type: integer }
+              line_total_paise: { type: integer }
+        total_paise: { type: integer }
+        currency: { type: string }
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [pending, payment_processing, payment_failed, paid, processing, shipped, delivered, refunded, cancelled]
+        total_paise: { type: integer }
+        currency: { type: string }
+        created_at: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              variant_id: { type: string, format: uuid }
+              product_name: { type: string }
+              variant_label: { type: string }
+              quantity: { type: integer }
+              unit_price_paise: { type: integer }
+    TryonJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, processing, succeeded, failed] }
+        result_image_url: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+  responses:
+    RateLimited:
+      description: Too many requests; Retry-After header set (seconds).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Create an account (role customer) and return tokens
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '409': { description: EMAIL_TAKEN }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Exchange credentials for tokens
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { description: Invalid email or password }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate a refresh token into a new pair (old token revoked)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } }
+      responses:
+        '200': { description: OK }
+        '401': { description: Token invalid, expired, or already rotated }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke a refresh token (idempotent)
+      responses: { '204': { description: Revoked } }
+
+  /products:
+    get:
+      tags: [catalog]
+      summary: List the catalog with variants and sellable stock (cached 60s)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { products: { type: array, items: { $ref: '#/components/schemas/Product' } } } }
+  /products/{id}:
+    get:
+      tags: [catalog]
+      summary: One product with variants
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '404': { description: Not found }
+
+  /cart:
+    get:
+      tags: [cart]
+      summary: The caller's cart
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Cart' } } } } }
+  /cart/items:
+    put:
+      tags: [cart]
+      summary: Set a variant's absolute quantity (idempotent upsert)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variant_id, quantity]
+              properties:
+                variant_id: { type: string, format: uuid }
+                quantity: { type: integer, minimum: 1, maximum: 10 }
+      responses:
+        '200': { description: Updated cart }
+        '422': { description: INSUFFICIENT_STOCK (advisory; authoritative check at order creation) }
+  /cart/items/{variantId}:
+    delete:
+      tags: [cart]
+      summary: Remove a variant from the cart (idempotent)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: variantId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Updated cart } }
+
+  /orders:
+    post:
+      tags: [orders]
+      summary: Create an order from the cart, idempotently
+      description: |
+        Requires a CLIENT-generated `Idempotency-Key` UUID header — only the
+        client knows whether a request is a retry of one whose response was
+        lost. Success consumes the cart and reserves stock. Retrying with the
+        same key replays the original result (200 + `idempotency-replayed:
+        true`); the same key with a different body is a 422.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: Order created, content: { application/json: { schema: { type: object, properties: { order: { $ref: '#/components/schemas/Order' } } } } } }
+        '200': { description: Replayed original result }
+        '409': { description: REQUEST_IN_FLIGHT — original still processing }
+        '422': { description: CART_EMPTY / INSUFFICIENT_STOCK / IDEMPOTENCY_KEY_REUSED }
+    get:
+      tags: [orders]
+      summary: The caller's order history
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK } }
+  /orders/{id}:
+    get:
+      tags: [orders]
+      summary: One order with items
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: OK }, '404': { description: Not found (or not yours) } }
+  /orders/{id}/pay:
+    post:
+      tags: [orders]
+      summary: Create/reuse a Razorpay order; returns checkout parameters
+      description: Idempotent by state — repeat calls return the same gateway order. Legal from pending and payment_failed (retry path).
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: Checkout params
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  razorpay_order_id: { type: string }
+                  razorpay_key_id: { type: string }
+                  amount_paise: { type: integer }
+                  currency: { type: string }
+        '409': { description: ORDER_NOT_PAYABLE }
+        '503': { description: PAYMENT_GATEWAY_UNAVAILABLE / CONFIG_MISSING }
+  /orders/{id}/cancel:
+    post:
+      tags: [orders]
+      summary: Cancel while unpaid (pending / payment_processing only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Cancelled; reservation released via queue }
+        '409': { description: INVALID_TRANSITION }
+
+  /tryon:
+    post:
+      tags: [tryon]
+      summary: Upload a photo and queue a try-on generation
+      description: |
+        Strictly rate limited per user (5/hour) — each generation costs money
+        against a paid GenAI API. Fails fast with a friendly 503 when the
+        worker/queue is unavailable; the rest of the store keeps working.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo, product_id]
+              properties:
+                photo: { type: string, format: binary, description: JPEG/PNG/WebP, max 8MB }
+                product_id: { type: string, format: uuid }
+      responses:
+        '202': { description: Queued, content: { application/json: { schema: { type: object, properties: { job: { $ref: '#/components/schemas/TryonJob' } } } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: TRYON_UNAVAILABLE — degraded, store unaffected }
+    get:
+      tags: [tryon]
+      summary: The caller's recent try-on jobs
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK } }
+  /tryon/{id}:
+    get:
+      tags: [tryon]
+      summary: Poll one job's status/result
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: OK }, '404': { description: Not found } }
+
+  /webhooks/razorpay:
+    post:
+      tags: [webhooks]
+      summary: Razorpay webhook intake (signature-verified, idempotent)
+      description: |
+        HMAC signature over the raw body is mandatory. Deduplicated by
+        `x-razorpay-event-id` (unique constraint) and by payment id across
+        distinct events; retried deliveries are acknowledged without
+        reprocessing. Handles payment.captured, payment.failed,
+        refund.processed.
+      responses:
+        '200': { description: processed / duplicate / ignored }
+        '401': { description: Missing or invalid signature }
+
+  /admin/products:
+    post:
+      tags: [admin]
+      summary: Create a product (admin)
+      security: [{ bearerAuth: [] }]
+      responses: { '201': { description: Created }, '403': { description: Not admin } }
+  /admin/products/{id}/variants:
+    post:
+      tags: [admin]
+      summary: Add a variant (admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '201': { description: Created } }
+  /admin/variants/{id}/stock:
+    patch:
+      tags: [admin]
+      summary: Set absolute available stock (admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '204': { description: Updated } }
+  /admin/orders/{id}/status:
+    patch:
+      tags: [admin]
+      summary: Advance fulfilment (processing/shipped/delivered; admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: OK }, '409': { description: INVALID_TRANSITION } }
+  /admin/orders/{id}/refund:
+    post:
+      tags: [admin]
+      summary: Trigger a full gateway refund (admin)
+      description: State moves to refunded only when refund.processed arrives via webhook — the gateway is the source of truth for money.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '202': { description: Refund initiated }
+        '409': { description: ORDER_NOT_REFUNDABLE / NO_CAPTURED_PAYMENT }
