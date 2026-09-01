@@ -16,8 +16,10 @@ export function startNotificationsWorker(): Worker {
     async (job: Job) => {
       assertValid('notification', job.data);
       const payload = job.data as NotificationPayload;
+      const log = logger.child({ correlationId: payload.correlation_id, jobId: job.id });
       try {
         await dispatchNotification(payload);
+        log.info({ template: payload.template }, 'notification dispatched');
       } catch (err) {
         if ((err as { code?: string }).code === 'CONFIG_MISSING') {
           throw new UnrecoverableError((err as Error).message);

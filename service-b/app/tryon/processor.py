@@ -4,6 +4,7 @@ lifecycle — status transitions in the shared tryon_jobs table, retry
 classification, and (on completion) the events other systems react to.
 """
 
+import structlog
 from bullmq import UnrecoverableError
 from bullmq.job import Job
 
@@ -95,7 +96,14 @@ async def process_job(job: Job, _token: str | None = None) -> dict:
     """
     payload = job.data
     job_id = str(payload.get("job_id", ""))
-    logger = log.bind(job_id=job_id, correlation_id=payload.get("correlation_id"))
+    # contextvars (not just a bound logger): every log line emitted anywhere
+    # in this task — conditioning, fal client, breaker — carries the ids, so
+    # one grep on the correlation id yields the full cross-service story.
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(
+        job_id=job_id, correlation_id=str(payload.get("correlation_id", ""))
+    )
+    logger = log
 
     try:
         assert_valid("tryon-job", payload)
