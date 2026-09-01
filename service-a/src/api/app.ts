@@ -8,6 +8,7 @@ import { catalogRouter } from './routes/catalog.js';
 import { cartRouter } from './routes/cart.js';
 import { adminRouter } from './routes/admin.js';
 import { ordersRouter } from './routes/orders.js';
+import { tryonRouter } from './routes/tryon.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { authLimiter, publicLimiter } from './middleware/rateLimit.js';
 import { pool } from '../lib/db.js';
@@ -41,6 +42,7 @@ export function buildApp(): express.Express {
   app.use('/products', catalogRouter);
   app.use('/cart', cartRouter);
   app.use('/orders', ordersRouter);
+  app.use('/tryon', tryonRouter);
   app.use('/admin', adminRouter);
 
   app.use((_req, res) => {
