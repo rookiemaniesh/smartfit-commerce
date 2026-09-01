@@ -7,8 +7,19 @@ model call in the next layer of hardening.
 """
 
 from app.db import get_pool
+from app.tryon.breaker import CircuitBreaker
 from app.tryon.conditioning import build_conditioning, get_garment_attributes
-from app.tryon.falclient import generate_tryon_image
+from app.tryon.falclient import ModelCallError, generate_tryon_image
+
+# One breaker per process guards the model API. Only transient model errors
+# trip it; CircuitOpenError itself is transient (BullMQ retries after
+# backoff, by which time the breaker may have recovered).
+model_breaker = CircuitBreaker(
+    "fal_idm_vton",
+    failure_threshold=5,
+    recovery_timeout_s=60,
+    counts_as_failure=(ModelCallError,),
+)
 
 
 async def generate(payload: dict) -> dict:
@@ -23,8 +34,11 @@ async def generate(payload: dict) -> dict:
         pool, payload["product_id"], payload["garment_image_url"]
     )
     conditioning = build_conditioning(attributes)
-    result = await generate_tryon_image(
-        payload["person_image_path"], payload["garment_image_url"], conditioning
+    result = await model_breaker.call(
+        generate_tryon_image,
+        payload["person_image_path"],
+        payload["garment_image_url"],
+        conditioning,
     )
     return {
         "result_image_url": result["image_url"],
